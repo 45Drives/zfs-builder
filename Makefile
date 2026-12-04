@@ -1,4 +1,4 @@
-.PHONY: help build-rocky8 build-rocky9 build-rocky10 build-ubuntu20 build-ubuntu22 build-ubuntu24 build-all clean podman-clean
+.PHONY: help build-rocky8 build-rocky9 build-rocky10 build-ubuntu20 build-ubuntu22 build-ubuntu24 build-debian12 build-all clean podman-clean
 
 # Default target
 help:
@@ -16,6 +16,9 @@ help:
 	@echo "  build-ubuntu22      Build DEB for Ubuntu 22.04 LTS (requires VERSION)"
 	@echo "  build-ubuntu24      Build DEB for Ubuntu 24.04 LTS (requires VERSION)"
 	@echo ""
+	@echo "Debian targets:"
+	@echo "  build-debian12      Build DEB for Debian 12 Bookworm (requires VERSION)"
+	@echo ""
 	@echo "Multi-target:"
 	@echo "  build-all           Build for all supported distributions (requires VERSION)"
 	@echo "                      Add JOBS=N to build N distributions at once"
@@ -31,7 +34,7 @@ help:
 	@echo "  make clean"
 	@echo ""
 
-DISTROS := rocky8 rocky9 rocky10 ubuntu20 ubuntu22 ubuntu24
+DISTROS := rocky8 rocky9 rocky10 ubuntu20 ubuntu22 ubuntu24 debian12
 
 # Per-distribution builds (build-rocky8, build-ubuntu22, ...) and build-all
 $(addprefix build-,$(DISTROS) all): build-%:

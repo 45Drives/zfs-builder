@@ -21,7 +21,7 @@ TRUSTED_FINGERPRINTS=(
 )
 
 # Supported distributions: name -> "<package type>|<base image release>|<display name>"
-DISTROS=(rocky8 rocky9 rocky10 ubuntu20 ubuntu22 ubuntu24)
+DISTROS=(rocky8 rocky9 rocky10 ubuntu20 ubuntu22 ubuntu24 debian12)
 declare -A DISTRO_INFO=(
     [rocky8]="rpm|8|Rocky Linux 8"
     [rocky9]="rpm|9|Rocky Linux 9"
@@ -29,6 +29,7 @@ declare -A DISTRO_INFO=(
     [ubuntu20]="deb|20.04|Ubuntu 20.04 LTS"
     [ubuntu22]="deb|22.04|Ubuntu 22.04 LTS"
     [ubuntu24]="deb|24.04|Ubuntu 24.04 LTS"
+    [debian12]="deb|bookworm|Debian 12 (Bookworm)"
 )
 
 RED='\033[0;31m'
@@ -44,6 +45,7 @@ Usage: $0 <distribution|all> <version> [options]
 Supported Distributions:
   rocky8, rocky9, rocky10       RPM packages for Rocky Linux / EL 8, 9, 10
   ubuntu20, ubuntu22, ubuntu24  DEB packages for Ubuntu 20.04, 22.04, 24.04 LTS
+  debian12                      DEB packages for Debian 12 (Bookworm)
   all                           Every distribution above
 
 Arguments:
@@ -54,6 +56,7 @@ Options:
   --cache-dir <dir>   Where verified source tarballs are cached
                       (default: ~/.cache/zfs-builder)
   --jobs <n>          Build up to <n> distributions at once (default: 1)
+  --release <n>       Package release number (default: 1)
   --no-cache          Rebuild container images from scratch
   --no-verify         Skip GPG signature verification of the source tarball
   --help              Show this help message
@@ -113,6 +116,7 @@ shift 2
 NO_CACHE=0
 VERIFY=1
 JOBS=1
+RELEASE=1
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -129,6 +133,11 @@ while [[ $# -gt 0 ]]; do
         --jobs|-j)
             [[ "${2:-}" =~ ^[1-9][0-9]*$ ]] || error "--jobs requires a positive integer"
             JOBS="$2"
+            shift 2
+            ;;
+        --release)
+            [[ "${2:-}" =~ ^[1-9][0-9]*$ ]] || error "--release requires a positive integer"
+            RELEASE="$2"
             shift 2
             ;;
         --no-cache)
@@ -289,6 +298,11 @@ build_distribution() (
 
     build_args=(--pull=newer --build-arg "RELEASE=$release" -t "$image"
                 -f "$CONTAINERFILE_DIR/Containerfile.$pkg_type")
+    if [[ "$pkg_type" == "deb" ]]; then
+        distro_image="ubuntu"
+        [[ "$distro" == debian* ]] && distro_image="debian"
+        build_args+=(--build-arg "DISTRO_IMAGE=$distro_image")
+    fi
     if (( NO_CACHE )); then
         build_args+=(--no-cache)
     fi
@@ -298,7 +312,7 @@ build_distribution() (
     run_logged podman run --rm \
         -v "$staging_dir:/output:Z" \
         -v "$CACHE_DIR:/source:ro,z" \
-        "$image" "/usr/local/bin/build-$pkg_type" "$VERSION" "/source/$TARBALL_NAME" /output \
+        "$image" "/usr/local/bin/build-$pkg_type" "$VERSION" "/source/$TARBALL_NAME" /output "$RELEASE" \
         || fail "package build failed"
 
     compgen -G "$staging_dir/*.$pkg_type" > /dev/null \
@@ -318,7 +332,7 @@ build_distribution() (
 # Main
 # ---------------------------------------------------------------------------
 info "OpenZFS Builder initialized"
-echo "  Version: $VERSION"
+echo "  Version: $VERSION (release $RELEASE)"
 echo "  Distributions: ${DISTRIBUTIONS[*]}"
 echo "  Output: $OUTPUT_DIR"
 echo "  Parallel builds: $JOBS"

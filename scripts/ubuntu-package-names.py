@@ -8,7 +8,7 @@ rewrites the packaging metadata so the built packages carry Ubuntu's names and
 a version tagged with the Ubuntu codename (e.g. 2.4.1-1jammy), making them a
 drop-in upgrade for the distribution's packages. No source code is changed.
 
-Usage: ubuntu-package-names.py <debian-packaging-dir> <ubuntu-codename>
+Usage: ubuntu-package-names.py <debian-packaging-dir> <ubuntu-codename> [release]
 
 Run it on contrib/debian after ./configure and before `make native-deb-utils`.
 """
@@ -22,6 +22,25 @@ SOURCE_NAME = ("openzfs-linux", "zfs-linux")
 EXTRA_NAMES = {"openzfs-zfs-modules": "zfs-modules", "openzfs-zfs": "zfs"}
 
 RELATION_FIELDS = ("Breaks", "Replaces", "Conflicts")
+
+# Older 45Drives Ubuntu ZFS packages used upstream-derived names without the
+# Ubuntu suffix (zfsutils, libzfs-dev). Versioned Breaks/Replaces let the
+# Ubuntu-named packages upgrade them cleanly alongside the transitional
+# zfsutils dummy package below.
+EXTRA_BREAKS_REPLACES = {
+    "zfsutils-linux": ["zfsutils (<< ${source:Version})"],
+    "libzfslinux-dev": ["libzfs-dev (<< ${source:Version})"],
+}
+
+TRANSITIONAL_ZFSUTILS = """\
+Package: zfsutils
+Section: oldlibs
+Priority: optional
+Architecture: all
+Depends: zfsutils-linux (= ${source:Version}), ${misc:Depends}
+Description: transitional package for zfsutils-linux
+ This is a transitional dummy package to upgrade older 45Drives zfsutils
+ installations to zfsutils-linux. It can safely be removed."""
 
 
 def ubuntu_name(name):
@@ -74,6 +93,7 @@ def fix_relations(paragraph, old_name):
         return paragraph
 
     seen = set()
+    extras = EXTRA_BREAKS_REPLACES.get(new_name, [])
     result = []
     for name, text in fields:
         if name in RELATION_FIELDS:
@@ -81,6 +101,11 @@ def fix_relations(paragraph, old_name):
             entries = [e for e in entries if e.split()[0] != new_name]
             if name in ("Replaces", "Conflicts"):
                 entries.append(old_name)
+                seen.add(name)
+            if name in ("Breaks", "Replaces") and extras:
+                for extra in extras:
+                    if extra not in entries:
+                        entries.append(extra)
                 seen.add(name)
             if not entries:
                 continue
@@ -96,16 +121,26 @@ def fix_relations(paragraph, old_name):
             # Fields a package did not declare at all go just before Description.
             for missing in ("Replaces", "Conflicts"):
                 if missing not in seen:
-                    out.append(f"{missing}: {old_name}")
+                    entries = [old_name] + (extras if missing == "Replaces" else [])
+                    out.append(f"{missing}: " + ",\n".join(
+                        entry if i == 0 else " " * (len(missing) + 2) + entry
+                        for i, entry in enumerate(entries)
+                    ))
+            if extras and "Breaks" not in seen:
+                out.append("Breaks: " + ",\n".join(
+                    entry if i == 0 else " " * 8 + entry
+                    for i, entry in enumerate(extras)
+                ))
         out.append(text)
     return "\n".join(out)
 
 
 def main():
-    if len(sys.argv) != 3:
+    if len(sys.argv) not in (3, 4):
         sys.exit(__doc__)
     debian_dir = Path(sys.argv[1])
     codename = sys.argv[2]
+    release = sys.argv[3] if len(sys.argv) == 4 else None
     control = debian_dir / "control"
     changelog = debian_dir / "changelog"
     for required in (control, changelog, debian_dir / "rules"):
@@ -113,6 +148,8 @@ def main():
             sys.exit(f"Error: {required} not found (run ./configure first)")
     if not re.fullmatch(r"[a-z]+", codename):
         sys.exit(f"Error: invalid Ubuntu codename: {codename!r}")
+    if release is not None and not re.fullmatch(r"[1-9][0-9]*", release):
+        sys.exit(f"Error: invalid release number: {release!r}")
 
     packages = re.findall(r"^Package:\s*(\S+)", control.read_text(), flags=re.M)
     if not packages:
@@ -147,6 +184,7 @@ def main():
         if match:
             paragraph = fix_relations(paragraph, by_new_name[match.group(1)])
         fixed.append(paragraph)
+    fixed.append(TRANSITIONAL_ZFSUTILS)
     control.write_text("\n\n".join(fixed) + "\n")
 
     # 3. Tag the package version and target distribution with the codename.
@@ -154,7 +192,10 @@ def main():
     match = re.fullmatch(r"(\S+) \(([^)]+)\) \S+; (.*)", lines[0])
     if not match:
         sys.exit(f"Error: unexpected changelog header: {lines[0]!r}")
-    version = f"{match.group(2)}{codename}"
+    upstream_ver = match.group(2)
+    if release is not None:
+        upstream_ver = re.sub(r"-[^-]+$", f"-{release}", upstream_ver)
+    version = f"{upstream_ver}{codename}"
     lines[0] = f"{match.group(1)} ({version}) {codename}; {match.group(3)}"
     changelog.write_text("\n".join(lines))
 

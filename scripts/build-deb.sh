@@ -10,14 +10,15 @@
 
 set -euo pipefail
 
-if [[ $# -ne 3 ]]; then
-    echo "Usage: $0 <version> <source-tarball> <output-dir>" >&2
+if [[ $# -lt 3 || $# -gt 4 ]]; then
+    echo "Usage: $0 <version> <source-tarball> <output-dir> [release]" >&2
     exit 1
 fi
 
 VERSION="${1#zfs-}"
 TARBALL="$2"
 OUTPUT_DIR="$3"
+RELEASE="${4:-1}"
 WORK_DIR="/tmp/zfs-build"
 BUILD_DIR="$WORK_DIR/zfs-$VERSION"
 
@@ -46,7 +47,7 @@ echo "[2/5] Configuring..."
 echo "[3/5] Applying Ubuntu package names..."
 # Must run after configure (which generates the packaging files) and before
 # make copies contrib/debian to debian/.
-/usr/local/bin/ubuntu-package-names contrib/debian "$UBUNTU_CODENAME"
+/usr/local/bin/ubuntu-package-names contrib/debian "$UBUNTU_CODENAME" "$RELEASE"
 
 echo "[4/5] Building DEB packages (utils + DKMS)..."
 # native-deb-utils also produces zfs-dkms.

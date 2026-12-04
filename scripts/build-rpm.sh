@@ -7,14 +7,15 @@
 
 set -euo pipefail
 
-if [[ $# -ne 3 ]]; then
-    echo "Usage: $0 <version> <source-tarball> <output-dir>" >&2
+if [[ $# -lt 3 || $# -gt 4 ]]; then
+    echo "Usage: $0 <version> <source-tarball> <output-dir> [release]" >&2
     exit 1
 fi
 
 VERSION="${1#zfs-}"
 TARBALL="$2"
 OUTPUT_DIR="$3"
+RELEASE="${4:-1}"
 WORK_DIR="/tmp/zfs-build"
 BUILD_DIR="$WORK_DIR/zfs-$VERSION"
 
@@ -32,6 +33,9 @@ tar xzf "$TARBALL" -C "$WORK_DIR"
 cd "$BUILD_DIR"
 
 echo "[2/4] Configuring..."
+if [[ "$RELEASE" != "1" && -f META ]]; then
+    sed -i "s/^Release:[[:space:]]*.*/Release:        $RELEASE/" META
+fi
 # Release tarballs ship a generated configure script; only run autogen if not.
 [[ -x ./configure ]] || bash autogen.sh
 # rpmbuild re-runs the real configure itself, so the top-level configure only
